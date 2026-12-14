@@ -1,0 +1,13 @@
+# Never commit FFXI client files, game data, credentials or build output
+.env
+*.sql
+*.sql.gz
+backups/
+*.DAT
+*.dat
+dist/
+*.zip
+*.exe
+FINAL FANTASY XI/
+PlayOnlineViewer/
+PlayOnline/

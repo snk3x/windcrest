@@ -1,0 +1,7 @@
+Windows Registry Editor Version 5.00
+
+; FFXI graphics: windowed mode 1280x720 (fullscreen D3D8 init can make FFXI quit silently on modern Windows)
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\SquareEnix\FinalFantasyXI]
+"0034"=dword:00000001
+"0001"=dword:00000500
+"0002"=dword:000002d0

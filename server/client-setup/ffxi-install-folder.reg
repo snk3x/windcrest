@@ -1,0 +1,9 @@
+Windows Registry Editor Version 5.00
+
+; Registers the copied FFXI install at G:\FFXI the way the official installer does.
+; xiloader reads "1000" (PlayOnline Viewer folder). POL Viewer, Ashita and Windower read "0001" (FFXI folder).
+; PlayOnline is 32-bit, so this goes under WOW6432Node.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\InstallFolder]
+"0001"="G:\\FFXI\\FINAL FANTASY XI\\"
+"1000"="G:\\FFXI\\PlayOnlineViewer\\"

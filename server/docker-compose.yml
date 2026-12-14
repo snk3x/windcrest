@@ -1,0 +1,195 @@
+# LandSandBoat (LSB) FFXI private server - Dockge stack "ffxi" on TrueNAS SCALE.
+# Based on the official example in LandSandBoat/server docker/README.md (checked 2026-12-12).
+#
+# Persistent data lives on the dataset DataStore1/apps/ffxi (path set in .env as FFXI_DATA):
+#   ${FFXI_DATA}/mariadb       MariaDB data directory
+#   ${FFXI_DATA}/lsb/config.yaml  dbtool state (keeps updates incremental instead of full re-imports)
+#   ${FFXI_DATA}/lsb/backups   dbtool's automatic pre-update dumps
+#   ${FFXI_DATA}/backups       manual mysqldump backups (see README)
+#
+# Startup order:
+#   database (healthy) + meshes (done) -> database-update (done) -> connect/search/profile/world -> map
+
+x-dbcreds: &dbcreds
+  MARIADB_DATABASE: ${DB_NAME:-xidb}
+  MARIADB_USER: ${DB_USER:-xiadmin}
+  MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+
+x-lsb: &lsb
+  image: ghcr.io/landsandboat/server:${LSB_TAG:-latest}
+  environment:
+    <<: *dbcreds
+    TZ: ${TZ:-America/Chicago}
+    XI_NETWORK_SQL_HOST: database
+    XI_NETWORK_SQL_PORT: 3306
+    XI_NETWORK_ZMQ_IP: world
+    XI_NETWORK_TLS_KEY: /server/certs/login.key
+    XI_NETWORK_TLS_CERT: /server/certs/login.cert
+    XI_MAIN_SERVER_NAME: ${SERVER_NAME:-Nameless}
+    # Any other setting: XI_{FILE}_{SETTING}: value  (e.g. XI_MAP_EXP_RATE: 1.5)
+    # --- Solo preset (2026-12-12) ---
+    XI_MAP_EXP_RATE: ${EXP_RATE:-5}            # mob kill EXP multiplier
+    XI_MAIN_EXP_RATE: ${EXP_RATE:-5}           # scripted EXP (quests, etc.)
+    XI_MAIN_ENABLE_TRUST_ALTER_EGO_EXPO: 1     # Trusts +50% HP/MP, +25% status resistance
+    XI_MAIN_UNLOCK_OUTPOST_WARPS: 2            # all outpost warps incl. Tu'Lia/Tavnazia (applies to everyone, live)
+    # These apply when a character is created (existing ones: use GM commands, see README):
+    XI_MAIN_SUBJOB_QUEST_LEVEL: 0              # subjob unlocked from the start
+    XI_MAIN_ADVANCED_JOB_LEVEL: 0              # PLD..SCH unlocked from the start
+    XI_MAIN_ALL_MAPS: 1                        # every map key item
+    XI_MAIN_START_INVENTORY: 80                # inventory + satchel size
+    XI_MAIN_NEW_CHARACTER_CUTSCENE: 0          # skip the opening cutscene (it crashed this client)
+  volumes:
+    - certs:/server/certs
+    - navmeshes:/server/navmeshes
+    - ximeshes:/server/ximeshes
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-after-update: &after-update
+  database:
+    condition: service_healthy
+    restart: true
+  database-update:
+    condition: service_completed_successfully
+
+services:
+  database:
+    image: mariadb:12.3
+    restart: unless-stopped
+    command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_general_ci']
+    environment:
+      <<: *dbcreds
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in .env}
+      TZ: ${TZ:-America/Chicago}
+    volumes:
+      - ${FFXI_DATA}/mariadb:/var/lib/mysql
+      - ${FFXI_DATA}/backups:/backups
+    # No ports: the DB is only reachable from inside this stack.
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Copies the nav/LOS meshes from the ximeshes image into the named volumes.
+  # Docker only fills a named volume from the image when it is empty, so this runs
+  # once on first start; see README "Refreshing meshes" to reload them.
+  meshes:
+    image: ghcr.io/landsandboat/ximeshes:latest
+    restart: "no"
+    command: ["sh", "-c", "echo navmeshes: $$(ls /navmeshes | wc -l) files, ximeshes: $$(ls /ximeshes | wc -l) files"]
+    volumes:
+      - navmeshes:/navmeshes
+      - ximeshes:/ximeshes
+
+  # Runs DB migrations (dbtool update), then points every zone at ZONE_IP.
+  # zone_settings is not a protected table, so each update resets zoneip to
+  # 127.0.0.1. Fixing it here every time stops clients from breaking after an update.
+  database-update:
+    <<: *lsb
+    restart: "no"
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        python /server/tools/dbtool.py update
+        MYSQL_PWD="$$XI_NETWORK_SQL_PASSWORD" mariadb -h database -u "$$XI_NETWORK_SQL_LOGIN" "$$XI_NETWORK_SQL_DATABASE" \
+          -e "UPDATE zone_settings SET zoneip = '${ZONE_IP:?set ZONE_IP in .env}';"
+        echo "zoneip set to ${ZONE_IP}"
+    volumes:
+      - certs:/server/certs
+      - ${FFXI_DATA}/lsb/config.yaml:/server/tools/config.yaml
+      - ${FFXI_DATA}/lsb/backups:/server/sql/backups
+    depends_on:
+      database:
+        condition: service_healthy
+      meshes:
+        condition: service_completed_successfully
+
+  connect:   # login: 54001 view, 54230 data, 54231 auth (all TCP)
+    <<: *lsb
+    command: ["/server/xi_connect"]
+    restart: unless-stopped
+    ports:
+      - "54001:54001/tcp"
+      - "54230:54230/tcp"
+      - "54231:54231/tcp"
+    healthcheck:
+      # Process check: a raw TCP probe of the TLS port logs "Failed to handshake" every interval
+      test: ["CMD", "pgrep", "-x", "xi_connect"]
+      start_period: 30s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on: *after-update
+
+  search:    # /sea, auction house: 54002 TCP
+    <<: *lsb
+    command: ["/server/xi_search"]
+    restart: unless-stopped
+    ports:
+      - "54002:54002/tcp"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/54002"]
+      start_period: 30s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on: *after-update
+
+  profile:   # xi_profile (new in LSB; same ports as the official example)
+    <<: *lsb
+    command: ["/server/xi_profile"]
+    restart: unless-stopped
+    ports:
+      - "51220:51220/tcp"
+      - "51240:51240/tcp"
+    healthcheck:
+      test: ["CMD", "pgrep", "-x", "xi_profile"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on: *after-update
+
+  world:     # cross-zone messaging (ZMQ 54003, internal only)
+    <<: *lsb
+    command: ["/server/xi_world"]
+    restart: unless-stopped
+    healthcheck:
+      # ZMQ binds to the container's own IP (XI_NETWORK_ZMQ_IP=world), not 127.0.0.1
+      test: ["CMD", "bash", "-c", "</dev/tcp/world/54003"]
+      start_period: 30s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on: *after-update
+
+  map:       # game zones: 54230 UDP
+    <<: *lsb
+    command: ["/server/xi_map"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "54230:54230/udp"
+    healthcheck:
+      # When xi_map's inactivity watchdog fires it can hang in its crash handler instead of
+      # exiting (seen 2026-12-12), so "process exists" isn't enough. A live map server always
+      # burns some CPU on zone ticks; if its CPU time doesn't move in 3s, kill it so the
+      # container exits and restart: unless-stopped brings it back.
+      test: ["CMD", "bash", "-c", "p=$$(pgrep -x xi_map) || exit 1; a=$$(awk '{print $$14+$$15}' /proc/$$p/stat); sleep 3; b=$$(awk '{print $$14+$$15}' /proc/$$p/stat); [ $$b -gt $$a ] || { echo 'xi_map hung, killing'; kill -9 $$p; exit 1; }"]
+      start_period: 300s
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      <<: *after-update
+      world:
+        condition: service_healthy
+
+volumes:
+  certs:
+  navmeshes:
+  ximeshes:

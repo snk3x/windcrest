@@ -1,0 +1,30 @@
+Windows Registry Editor Version 5.00
+
+; Second pass for the copied G:\FFXI install. These are the values a real PlayOnline US install has
+; that this machine is missing. Taken from two registry dumps of real installs on the Square Enix forums
+; (threads 26121 and 62368). Fixes "cannot acquire version" at POL startup.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS]
+"CommonFilesFolder"="C:\\Program Files (x86)\\Common Files\\"
+
+; Real installs store the viewer path without a trailing backslash (the FFXI path keeps one)
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\InstallFolder]
+"0001"="G:\\FFXI\\FINAL FANTASY XI\\"
+"1000"="G:\\FFXI\\PlayOnlineViewer"
+
+; Per-product interface values. They differ between real installs; these are the 2025 dump's values
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\Interface]
+"1000"="001b1394"
+"0001"="0"
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\SquareEnix\PlayOnlineViewer]
+"FirstBootPlayMovie"=dword:00000000
+
+; Language 1 = English
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\SquareEnix\PlayOnlineViewer\Settings]
+"Language"=dword:00000001
+"SupportLanguage"=dword:00000001
+"ResetSettings"=dword:00000000
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\PlayOnlineUS\SquareEnix\FinalFantasyXI]
+"bFirst"="0"
