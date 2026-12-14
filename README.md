@@ -12,12 +12,32 @@ Grab **Windcrest-Lite.zip** from [Releases](../../releases). It has the launcher
 
 ## How to play
 
-1. Install [Tailscale](https://tailscale.com/download) and accept your invite.
+1. Install [Tailscale](https://tailscale.com/download), sign in, and accept the share link the host sent you.
 2. Extract the zip to a folder such as `C:\Games`. It creates `C:\Games\Windcrest`.
 3. Run `WindcrestLauncher.exe` (it asks for admin, because FFXI needs it). If SmartScreen warns you, click **More info** and then **Run anyway**, because the exe isn't code-signed.
 4. Click **INSTALL FFXI** if the game isn't installed yet, and accept the installer defaults.
 5. Click **Update game**. In PlayOnline, open settings › Check Files › FINAL FANTASY XI and let it finish.
 6. Click **Create account** if you're new, then enter your login and press **PLAY**.
+
+## Inviting friends (for the host)
+
+Share just the machines friends need instead of adding them to your whole tailnet. Each friend uses their own free Tailscale account and sees only what you share.
+
+Share both of these:
+- the game server (the RetroNAS HP, `100.127.122.101`);
+- the download page host (the TrueNAS, `100.85.238.27`), if friends download from it.
+
+For each machine:
+1. Open the [Tailscale admin console › Machines](https://login.tailscale.com/admin/machines).
+2. Click the **⋯** menu next to the machine and choose **Share…**.
+3. Enter your friend's email, or click **Copy share link** and send it to them.
+4. Your friend opens the link, signs in to Tailscale (or makes a free account), and accepts.
+
+To remove someone, open the same **Share…** dialog and revoke their access.
+
+Shared machines normally keep the same `100.x` address for your friends, which matters because the launcher connects to `ServerHost` in `launcher.ini`. If a friend's launcher shows "Server unreachable" while Tailscale is connected, check the address the server has on their side.
+
+Inviting friends as full tailnet members (admin console › **Users** › **Invite users**) also works. It gives them more access and counts against your plan's user limit.
 
 ## What's in the box
 

@@ -152,7 +152,7 @@ Source: [LSB wiki – Client Setup Windows](https://github.com/LandSandBoat/serv
    Set windowed mode in `PlayOnlineViewer\polcfg\polcfg.exe`, then run `pol.exe` as admin.
    Import `ffxi-windowed.reg` too. FFXI's default fullscreen 640×480 makes the game quit silently right after login.
 3. **Turn on DirectPlay.** Control Panel → Programs and Features → Turn Windows features on or off → Legacy Components → DirectPlay.
-4. **Install Tailscale** on the PC and sign it in to the tailnet. It must show the RetroNAS HP (100.127.122.101). Friends need to be invited to the tailnet, or have the NAS shared with them.
+4. **Install Tailscale** on the PC and sign it in to the tailnet. It must show the RetroNAS HP (100.127.122.101). Friends need the HP (and the TrueNAS, for the download page) shared with them; see "Inviting friends" in the main README.
 5. **Test with plain xiloader first.** Get the latest [xiloader release](https://github.com/LandSandBoat/xiloader/releases) and run it as admin:
    ```
    xiloader.exe --server 100.127.122.101
