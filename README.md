@@ -11,8 +11,8 @@ Grab **Windcrest-Lite.zip** from [Releases](../../releases). It has the launcher
 ## How to play
 
 1. Install [Tailscale](https://tailscale.com/download) and accept your invite.
-2. Extract the zip anywhere, for example `C:\Games\Windcrest`.
-3. Run `WindcrestLauncher.exe` (it asks for admin, because FFXI needs it).
+2. Extract the zip to a folder such as `C:\Games`. It creates `C:\Games\Windcrest`.
+3. Run `WindcrestLauncher.exe` (it asks for admin, because FFXI needs it). If SmartScreen warns you, click **More info** and then **Run anyway**, because the exe isn't code-signed.
 4. Click **INSTALL FFXI** if the game isn't installed yet, and accept the installer defaults.
 5. Click **Update game**. In PlayOnline, open settings › Check Files › FINAL FANTASY XI and let it finish.
 6. Click **Create account** if you're new, then enter your login and press **PLAY**.

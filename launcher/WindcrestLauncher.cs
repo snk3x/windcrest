@@ -20,6 +20,8 @@ static class Program
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (s, e) => { };   // never let a cosmetic UI error kill a download
         Application.Run(new LauncherForm());
     }
 }
@@ -131,7 +133,7 @@ class LauncherForm : Form
         install.Font = new Font("Segoe UI Semibold", 15f);
         install.Click += (s, e) => InstallGame();
         panel.Controls.Add(install);
-        bar = new ProgressBar { Bounds = new Rectangle(30, 425, 490, 12), Visible = false };
+        bar = new ProgressBar { Bounds = new Rectangle(30, 425, 490, 12), Visible = false, Minimum = 0, Maximum = 1000 };
         Controls.Add(bar);
 
         var create = new FlatButton { Text = "Create account", Bounds = new Rectangle(20, 248, 140, 34) };
@@ -455,35 +457,58 @@ class LauncherForm : Form
                 for (int i = 0; i < Parts.Length; i++)
                 {
                     string file = Path.Combine(dir, "FFXIFullSetup_US." + Parts[i]);
-                    long have = File.Exists(file) ? new FileInfo(file).Length : 0;
-                    if (have < sizes[i])
+                    string part = file + ".partial";
+                    if (File.Exists(file) && new FileInfo(file).Length == sizes[i]) { done += sizes[i]; continue; }
+                    if (File.Exists(file)) { if (File.Exists(part)) File.Delete(part); File.Move(file, part); }
+                    for (int attempt = 0; ; attempt++)
                     {
-                        var rq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(PartBase + Parts[i]);
-                        if (have > 0) rq.AddRange(have);
-                        using (var rs = rq.GetResponse())
-                        using (var src = rs.GetResponseStream())
-                        using (var dst = new FileStream(file, have > 0 ? FileMode.Append : FileMode.Create))
+                        long have = File.Exists(part) ? new FileInfo(part).Length : 0;
+                        if (have > sizes[i]) { File.Delete(part); have = 0; }
+                        if (have == sizes[i]) break;
+                        try
                         {
-                            int n; long got = have; var last = DateTime.MinValue;
-                            while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                            var rq = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(PartBase + Parts[i]);
+                            rq.ReadWriteTimeout = 60000; rq.Timeout = 60000;
+                            if (have > 0) rq.AddRange(have);
+                            using (var rs = (System.Net.HttpWebResponse)rq.GetResponse())
                             {
-                                dst.Write(buf, 0, n); got += n;
-                                if ((DateTime.Now - last).TotalMilliseconds > 400)
+                                bool append = have > 0 && rs.StatusCode == System.Net.HttpStatusCode.PartialContent;
+                                if (!append) have = 0;
+                                using (var src = rs.GetResponseStream())
+                                using (var dst = new FileStream(part, append ? FileMode.Append : FileMode.Create))
                                 {
-                                    last = DateTime.Now;
-                                    long d = done + got; int pi = i + 1;
-                                    BeginInvoke((Action)(() =>
+                                    int n; long got = have; var last = DateTime.MinValue;
+                                    while ((n = src.Read(buf, 0, buf.Length)) > 0)
                                     {
-                                        bar.Value = (int)(d * 1000 / total);
-                                        msg.Text = string.Format("Downloading FFXI from Square Enix: part {0} of 5, {1:0.0} of {2:0.0} GB. You can leave this running.", pi, d / 1073741824.0, total / 1073741824.0);
-                                    }));
+                                        dst.Write(buf, 0, n); got += n;
+                                        if ((DateTime.Now - last).TotalMilliseconds > 400)
+                                        {
+                                            last = DateTime.Now;
+                                            long d = done + got; int pi = i + 1;
+                                            Ui(() =>
+                                            {
+                                                SetBar(d, total);
+                                                msg.Text = string.Format("Downloading FFXI from Square Enix: part {0} of {1}, {2:0.0} of {3:0.0} GB. You can leave this running.", pi, Parts.Length, d / 1073741824.0, total / 1073741824.0);
+                                            });
+                                        }
+                                    }
                                 }
                             }
                         }
+                        catch (Exception)
+                        {
+                            if (attempt >= 20) throw;
+                            int a2 = attempt + 1;
+                            Ui(() => msg.Text = "Connection dropped, retrying (" + a2 + ")...");
+                            Thread.Sleep(5000);
+                        }
                     }
+                    File.Move(part, file);
                     done += sizes[i];
                 }
-                BeginInvoke((Action)(() => { bar.Value = 1000; msg.Text = "Download done. Unpacking: click Install in the window that opens (keep the suggested folder)."; }));
+                if (!SignedBySquareEnix(Path.Combine(dir, "FFXIFullSetup_US.part1.exe")))
+                    throw new Exception("The downloaded installer isn't signed by Square Enix, so it won't be run. Delete the ffxi-installer folder and try again.");
+                Ui(() => { bar.Value = 1000; msg.Text = "Download done. Unpacking: click Install in the window that opens (keep the suggested folder)."; });
                 var sfx = Process.Start(new ProcessStartInfo(Path.Combine(dir, "FFXIFullSetup_US.part1.exe")) { UseShellExecute = true, WorkingDirectory = dir });
                 sfx.WaitForExit();
                 string setup = null;
@@ -510,6 +535,27 @@ class LauncherForm : Form
                 BeginInvoke((Action)(() => { installing = false; bar.Visible = false; ResolveGame(); msg.Text = "Install stopped: " + ex.Message + " Click INSTALL FFXI to resume."; }));
             }
         });
+    }
+
+    void Ui(Action a)
+    {
+        try { BeginInvoke((Action)(() => { try { a(); } catch { } })); } catch { }
+    }
+
+    void SetBar(long done, long total)
+    {
+        int v = total > 0 ? (int)(done * 1000 / total) : 0;
+        bar.Value = Math.Max(bar.Minimum, Math.Min(bar.Maximum, v));
+    }
+
+    static bool SignedBySquareEnix(string file)
+    {
+        try
+        {
+            var cert = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file);
+            return cert != null && cert.Subject.IndexOf("SQUARE ENIX", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        catch { return false; }
     }
 
     static bool GameRegistered()
