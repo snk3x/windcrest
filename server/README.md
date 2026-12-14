@@ -76,6 +76,19 @@ Characters created before the preset don't get the creation-time parts. To catch
   - `!setbag 80`
 - **Jobs, while the character is logged out:** `UPDATE char_jobs SET unlocked = unlocked | 2097025 WHERE charid = <id>;` (subjob + PLD..SCH)
 
+## Custom modules
+
+`docker-compose.override.yml` (picked up automatically by `docker compose`) mounts the files in `modules/` into the **map** service, read-only:
+
+- `modules/windcrest_skip_soa_intro.lua`: new characters skip the Seekers of Adoulin announcement cutscene. That cutscene ("Rumors from the West", SoA 1-1) plays on zone-in in N. San d'Oria, Bastok Markets and Windurst Woods until bits 0-2 of the SoA mission status are set. The module overrides `xi.player.charCreate` and sets those bits. SoA itself is untouched: players can still start it from the Tales' Beginning book.
+- `modules/windcrest_trust_snake.lua`: reskins Trust: Rughadjeen as "Snake", a Galka Paladin tank. The spell still shows as Rughadjeen in the menu.
+- `modules/windcrest_trust_party.lua`: lets players call 5 Trusts without the RoV key items Rhapsody in White and Crimson. On LSB those key items also add +30% EXP each, so instead of granting them, `xi.trust.canCast` is given a stand-in caster that reports having those two key items. Every other Trust rule is unchanged. Trusts take no EXP share.
+- `modules/windcrest_trust_starter.lua`: on login (not zoning), teaches any missing spells of the standard Trust party (Rughadjeen "Snake", Mihli Aliapoh, Koru-Moru, Ayame, Ajido-Marujido) with one summary line, so `/exec party.txt` works for every character.
+- `commands/quests.lua` (mounted as `scripts/commands/quests.lua`): `!quests [all]`, usable by any player. It runs the same section checks the server uses when you talk to an NPC, over every mission and quest, and prints one `[Quest] ...` line per thing the character can start or continue, with the NPC, zone and coordinates. Missions show only when current, with level gates for later expansions; with no nation mission active it points to the gate guard (Ambrotien in Southern San d'Oria, Rashid in Bastok Mines, Rakoh Buuma in Windurst Woods). The `questguide` add-on reads these lines.
+- `modules/init.txt`: the image's own `modules/init.txt` with the Windcrest modules added. It's a static copy, so after an LSB image update, check the image's init.txt and copy any new default entries over.
+
+The map server hot-reloads `scripts/commands` and modules, but new mounts need the container recreated. Apply with `sudo docker compose up -d map` (sudo because compose reads the root-only `.env`). The map log should show `=== Module: windcrest_skip_soa_intro ===`.
+
 ## Backups (mysqldump)
 
 Manual dump to the dataset:

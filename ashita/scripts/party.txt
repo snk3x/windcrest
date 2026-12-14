@@ -1,0 +1,14 @@
+# Summon the full Trust party. Use in game: /exec party.txt
+# Must be outside town, solo or party leader, and not in combat.
+/echo [Party] Calling the Trusts...
+/ma "Rughadjeen" <me>
+/wait 7
+/ma "Mihli Aliapoh" <me>
+/wait 7
+/ma "Koru-Moru" <me>
+/wait 7
+/ma "Ayame" <me>
+/wait 7
+/ma "Ajido-Marujido" <me>
+/wait 7
+/echo [Party] Full party ready

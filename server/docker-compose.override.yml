@@ -1,0 +1,11 @@
+# Windcrest server customizations (LSB modules). Merged automatically by docker compose.
+# Only the map server runs Lua gameplay scripts, so only it needs the modules.
+services:
+  map:
+    volumes:
+      - ./modules/init.txt:/server/modules/init.txt:ro
+      - ./modules/windcrest_skip_soa_intro.lua:/server/modules/custom/lua/windcrest_skip_soa_intro.lua:ro
+      - ./modules/windcrest_trust_snake.lua:/server/modules/custom/lua/windcrest_trust_snake.lua:ro
+      - ./modules/windcrest_trust_party.lua:/server/modules/custom/lua/windcrest_trust_party.lua:ro
+      - ./modules/windcrest_trust_starter.lua:/server/modules/custom/lua/windcrest_trust_starter.lua:ro
+      - ./commands/quests.lua:/server/scripts/commands/quests.lua:ro

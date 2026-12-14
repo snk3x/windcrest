@@ -1,3 +1,5 @@
+# Windcrest BASIC startup script: the plain FFXI interface.
+# The launcher uses this unless "Enhanced UI" is ticked, which uses windcrest-enhanced.txt.
 ##########################################################################
 #
 # Ashita v4 Default Script
@@ -23,10 +25,10 @@
 /load addons
 /load screenshot
 
-/addon load distance
+# /addon load distance   (Enhanced UI only)
 # /addon load fps   (FPS counter, removed to reduce clutter)
-/addon load move
-/addon load timestamp
+# /addon load move   (Enhanced UI only)
+# /addon load timestamp   (Enhanced UI only)
 
 ##########################################################################
 #
@@ -37,20 +39,20 @@
 /bind insert /ashita
 /bind SYSRQ /screenshot hide
 /bind $^v /paste
-/bind F11 /ambient
-/bind F12 /fps
-/bind ^F1 /ta <a10>
-/bind ^F2 /ta <a11>
-/bind ^F3 /ta <a12>
-/bind ^F4 /ta <a13>
-/bind ^F5 /ta <a14>
-/bind ^F6 /ta <a15>
-/bind !F1 /ta <a20>
-/bind !F2 /ta <a21>
-/bind !F3 /ta <a22>
-/bind !F4 /ta <a23>
-/bind !F5 /ta <a24>
-/bind !F6 /ta <a25>
+# /bind F11 /ambient   (Enhanced UI only)
+# /bind F12 /fps   (Enhanced UI only)
+# /bind ^F1 /ta <a10>   (Enhanced UI only)
+# /bind ^F2 /ta <a11>   (Enhanced UI only)
+# /bind ^F3 /ta <a12>   (Enhanced UI only)
+# /bind ^F4 /ta <a13>   (Enhanced UI only)
+# /bind ^F5 /ta <a14>   (Enhanced UI only)
+# /bind ^F6 /ta <a15>   (Enhanced UI only)
+# /bind !F1 /ta <a20>   (Enhanced UI only)
+# /bind !F2 /ta <a21>   (Enhanced UI only)
+# /bind !F3 /ta <a22>   (Enhanced UI only)
+# /bind !F4 /ta <a23>   (Enhanced UI only)
+# /bind !F5 /ta <a24>   (Enhanced UI only)
+# /bind !F6 /ta <a25>   (Enhanced UI only)
 
 ##########################################################################
 #
@@ -65,10 +67,12 @@
 /wait 3
 ##########################################################################
 
-/ambient 255 255 255
+# /ambient 255 255 255   (Enhanced UI only)
 
 # --- FFXIV-style UI ---
-/addon load xiui
-/addon load tcrossbar
-/addon load thotbar
-/addon load xivchat
+# /addon load xiui   (Enhanced UI only)
+# /addon load questguide   (Enhanced UI only)
+# /addon load tcrossbar
+# /addon load thotbar
+# xivchat is off: it hides the native dialog box, so cutscenes look frozen. Type /addon load xivchat to try it.
+# /addon load xivchat

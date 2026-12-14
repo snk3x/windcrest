@@ -31,8 +31,10 @@ class Cfg
     public string ServerName = "Windcrest";
     public string Subtitle = "FINAL FANTASY XI  -  private server";
     public string ServerHost = "100.127.122.101";
-    public int LoginPort = 54231;
+    public int LoginPort = 54231;   // xiloader TLS login (not probed: a bare connect makes the server log handshake errors)
+    public int StatusPort = 54002;  // search server: plain TCP, a bare connect logs nothing
     public int Width = 1920, Height = 1080;
+    public int BgRes = 2048;        // FFXI background resolution (4096 can give a black screen on laptop GPUs)
 
     public static Cfg Load(string path)
     {
@@ -54,6 +56,8 @@ class Cfg
                 case "loginport": if (int.TryParse(v, out n)) c.LoginPort = n; break;
                 case "width": if (int.TryParse(v, out n)) c.Width = n; break;
                 case "height": if (int.TryParse(v, out n)) c.Height = n; break;
+                case "statusport": if (int.TryParse(v, out n)) c.StatusPort = n; break;
+                case "bgres": if (int.TryParse(v, out n) && n >= 512) c.BgRes = n; break;
             }
         }
         return c;
@@ -92,13 +96,14 @@ class LauncherForm : Form
     Cfg cfg;
     Image bg;
     TextBox user, pass;
-    CheckBox remember;
+    CheckBox remember, enhanced;
     Label tsLabel, srvLabel, msg;
     FlatButton play, install;
     ProgressBar bar;
     bool tsOk, srvOk, bundled, installing;
     string ffxiDir, polDir;
     System.Windows.Forms.Timer poll;
+    bool warnedXi;
 
     public LauncherForm()
     {
@@ -123,6 +128,10 @@ class LauncherForm : Form
         pass = MkBox(20, 102, true); panel.Controls.Add(pass);
         remember = new CheckBox { Text = "Remember me", ForeColor = Color.Gainsboro, Location = new Point(20, 140), AutoSize = true, Font = new Font("Segoe UI", 9f), BackColor = Color.Transparent };
         panel.Controls.Add(remember);
+        enhanced = new CheckBox { Text = "Enhanced UI", ForeColor = Color.Gainsboro, Location = new Point(170, 140), AutoSize = true, Font = new Font("Segoe UI", 9f), BackColor = Color.Transparent };
+        new ToolTip().SetToolTip(enhanced, "Off: the plain FFXI interface.\nOn: XIUI bars and party list, the Quest Guide, distance/timestamp add-ons,\nbrighter lighting, F11 lighting / F12 FPS and Ctrl/Alt+F1-F6 alliance targeting.");
+        enhanced.CheckedChanged += (s, e) => SaveEnhanced();
+        panel.Controls.Add(enhanced);
 
         play = new FlatButton { Text = "PLAY", Bounds = new Rectangle(20, 172, 290, 64) };
         play.MakePrimary();
@@ -157,7 +166,7 @@ class LauncherForm : Form
         ResolveGame();
         AcceptButton = play;
         Shown += (s, e) => { if (user.Text.Length == 0) user.Focus(); else pass.Focus(); RefreshStatus(); };
-        poll = new System.Windows.Forms.Timer { Interval = 8000 };
+        poll = new System.Windows.Forms.Timer { Interval = 30000 };
         poll.Tick += (s, e) => RefreshStatus();
         poll.Start();
     }
@@ -211,7 +220,7 @@ class LauncherForm : Form
         ThreadPool.QueueUserWorkItem(_ =>
         {
             bool ts = TailscaleUp();
-            bool srv = PortOpen(cfg.ServerHost, cfg.LoginPort, 2500);
+            bool srv = PortOpen(cfg.ServerHost, cfg.StatusPort, 2500);
             try
             {
                 BeginInvoke((Action)(() =>
@@ -288,6 +297,8 @@ class LauncherForm : Form
     void EnsureSetup()
     {
         if (ffxiDir == null) throw new Exception("FINAL FANTASY XI isn't installed yet.");
+        ApplyPolPatches();
+        EnsureFfxiDefaults();
         if (!bundled) return;   // a real install already registered itself
         string ffxi = ffxiDir, pol = polDir;
 
@@ -318,11 +329,20 @@ class LauncherForm : Form
             using (var x = k.CreateSubKey(@"SOFTWARE\PlayOnlineUS\SquareEnix\FinalFantasyXI"))
                 x.SetValue("bFirst", "0");
 
-            bool moved = !string.Equals((marker ?? "").TrimEnd('\\'), pol, StringComparison.OrdinalIgnoreCase);
-            if (moved || !File.Exists(Path.Combine(DataDir, "registered.txt")))
+            // xiloader creates the POL/FFXI COM objects, so they must be registered to THIS folder's DLLs.
+            // Check the actual CLSIDs (a marker file can't tell if an uninstall or a moved folder broke them).
+            var com = new[] {
+                new[] { "{3501F5DD-7894-42df-866A-A2B6527D8049}", Path.Combine(pol, @"viewer\com\polcore.dll") },
+                new[] { "{40555AAE-53AD-4ABC-AE65-8441755E7D69}", Path.Combine(pol, @"viewer\com\app.dll") },
+                new[] { "{989D790D-6236-11D4-80E9-00105A81E890}", Path.Combine(ffxi, "FFXi.dll") },
+                new[] { "{0DF0E951-D03C-4A94-90EF-40AE60668F5F}", Path.Combine(ffxi, "FFXi.dll") },
+                new[] { "{1027DC46-750D-4B1F-8834-1D25B8BEBAB8}", Path.Combine(ffxi, "FFXiMain.dll") } };
+            bool comOk = true;
+            foreach (var c in com) if (!ComPointsTo(c[0], c[1])) { comOk = false; break; }
+            if (!comOk)
             {
                 string regsvr = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"SysWOW64\regsvr32.exe");
-                foreach (var dll in new[] { Path.Combine(pol, @"viewer\com\polcore.dll"), Path.Combine(pol, @"viewer\com\app.dll"), Path.Combine(ffxi, "FFXi.dll"), Path.Combine(ffxi, "FFXiMain.dll") })
+                foreach (var dll in new[] { Path.Combine(pol, @"viewer\com\polcore.dll"), Path.Combine(pol, @"viewer\com\app.dll"), Path.Combine(ffxi, "FFXi.dll"), Path.Combine(ffxi, "FFXiMain.dll"), Path.Combine(ffxi, "FFXiVersions.dll") })
                 {
                     if (!File.Exists(dll)) continue;
                     var pr = Process.Start(new ProcessStartInfo(regsvr, "/s \"" + dll + "\"") { UseShellExecute = false, CreateNoWindow = true });
@@ -336,6 +356,92 @@ class LauncherForm : Form
         try { Directory.CreateDirectory(Path.GetFullPath(Path.Combine(Root, @"..\data\win"))); } catch { }
     }
 
+    // Game window size, clamped to the primary screen so a 1080p laptop isn't given a window bigger than its display.
+    int GameW { get { return Math.Min(cfg.Width, Screen.PrimaryScreen.Bounds.Width); } }
+    int GameH { get { return Math.Min(cfg.Height, Screen.PrimaryScreen.Bounds.Height); } }
+
+    // A fresh install (or a copied game folder) has no display settings in the registry, and FFXI can come up
+    // as a black screen. Fill in any missing value; values the player already set are left alone.
+    void EnsureFfxiDefaults()
+    {
+        var d = new Dictionary<string, int> {
+            { "0000", 6 }, { "0001", GameW }, { "0002", GameH }, { "0003", cfg.BgRes }, { "0004", cfg.BgRes },
+            { "0007", 1 }, { "0011", 2 }, { "0017", 0 }, { "0018", 2 }, { "0019", 1 }, { "0020", 0 }, { "0021", 1 },
+            { "0022", 0 }, { "0023", 0 }, { "0028", 0 }, { "0029", 20 }, { "0030", 0 }, { "0034", 1 }, { "0035", 1 },
+            { "0036", 2 }, { "0037", GameW }, { "0038", GameH }, { "0039", 1 }, { "0040", 0 }, { "0041", 0 },
+            { "0043", 1 }, { "0044", 1 }, { "0045", 0 } };
+        try
+        {
+            using (var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+            using (var x = k.CreateSubKey(@"SOFTWARE\PlayOnlineUS\SquareEnix\FinalFantasyXI"))
+            {
+                foreach (var kv in d)
+                    if (x.GetValue(kv.Key) == null) x.SetValue(kv.Key, kv.Value, RegistryValueKind.DWord);
+                if (x.GetValue("bFirst") == null) x.SetValue("bFirst", "0");
+            }
+        }
+        catch { }
+    }
+
+    static bool XiloaderRunning()
+    {
+        foreach (var p in Process.GetProcessesByName("xiloader")) { p.Dispose(); return true; }
+        return false;
+    }
+
+    // The shipped XIUI layout is made for 1920x1080. On a smaller game window, a saved position that would land
+    // off screen is moved to keep the same distance from the right/bottom edge (XIUI applies saved positions on load).
+    // Shipped 1920-wide x positions: centred windows {x, width}, and windows kept clear of the native command menu on the right.
+    static readonly Dictionary<string, int[]> CentredX = new Dictionary<string, int[]> {
+        { "ExpBar", new[] { 685, 550 } }, { "PlayerBar", new[] { 696, 528 } }, { "CastBar", new[] { 710, 500 } } };
+    static readonly Dictionary<string, int> RightX = new Dictionary<string, int> {
+        { "PartyList", 1400 }, { "EnemyList", 1400 }, { "CastCost", 1480 }, { "GilTracker", 1610 }, { "InventoryTracker", 1700 } };
+
+    void FitXiuiLayout()
+    {
+        try
+        {
+            string p = Path.Combine(Root, @"Ashita\config\addons\xiui\profiles\Default.lua");
+            if (!File.Exists(p)) return;
+            string text = File.ReadAllText(p);
+            int w = GameW, h = GameH;
+            var re = new System.Text.RegularExpressions.Regex(@"(\[""windowPositions""\]\[""([A-Za-z]+)""\]\[""([xy])""\] = )(-?\d+);");
+            string outp = re.Replace(text, m =>
+            {
+                int v = int.Parse(m.Groups[4].Value);
+                bool isX = m.Groups[3].Value == "x";
+                int size = isX ? w : h, refSize = isX ? 1920 : 1080, margin = isX ? 100 : 60;
+                string name = m.Groups[2].Value;
+                int rx;
+                if (isX && size < refSize && CentredX.ContainsKey(name) && v == CentredX[name][0])
+                    v = Math.Max(0, (size - CentredX[name][1]) / 2);                 // shipped centred window: re-centre
+                else if (isX && size < refSize && RightX.TryGetValue(name, out rx) && v == rx)
+                    v = Math.Max(0, size - (refSize - v));                           // shipped right-side window: same gap to the right edge
+                else if (size < refSize && v > size - margin)
+                    v = Math.Max(0, size - (refSize - v));                           // anything else that would be off screen
+                return m.Groups[1].Value + v + ";";
+            });
+            if (outp != text) File.WriteAllText(p, outp);
+        }
+        catch { }
+    }
+
+    static bool ComPointsTo(string clsid, string file)
+    {
+        try
+        {
+            using (var k = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, RegistryView.Registry32))
+            using (var s = k.OpenSubKey(@"CLSID\" + clsid + @"\InprocServer32"))
+            {
+                var v = s == null ? null : s.GetValue("") as string;
+                if (string.IsNullOrEmpty(v)) return false;
+                v = Environment.ExpandEnvironmentVariables(v.Trim('"'));
+                return string.Equals(Path.GetFullPath(v), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch { return false; }
+    }
+
     void WriteBootIni(string jsonPath)
     {
         string tpl = Path.Combine(Root, @"Ashita\config\boot\windcrest.template.ini");
@@ -345,8 +451,10 @@ class LauncherForm : Form
                    .Replace("{FFXIDIR}", ffxiDir)
                    .Replace("{SERVER}", cfg.ServerHost)
                    .Replace("{JSON}", jsonPath)
-                   .Replace("{WIDTH}", cfg.Width.ToString())
-                   .Replace("{HEIGHT}", cfg.Height.ToString());
+                   .Replace("{WIDTH}", GameW.ToString())
+                   .Replace("{HEIGHT}", GameH.ToString())
+                   .Replace("{BGRES}", cfg.BgRes.ToString())
+                   .Replace("{SCRIPT}", StartupScript());
         File.WriteAllText(outp, text);
     }
 
@@ -367,6 +475,13 @@ class LauncherForm : Form
         if (user.Text.Trim().Length == 0 || pass.Text.Length == 0) { msg.Text = "Enter your username and password. No account yet? Click \"Create account\"."; return; }
         if (!tsOk) { msg.Text = "Tailscale isn't connected. Open Tailscale and sign in, then try again."; RefreshStatus(); return; }
         if (!srvOk) { msg.Text = "The server isn't answering right now. It may be restarting; try again in a minute."; RefreshStatus(); return; }
+        if (!warnedXi && XiloaderRunning())
+        {
+            warnedXi = true;
+            msg.Text = "FFXI (xiloader) is already running. If that's a stuck old window, close it in Task Manager first. Press PLAY again to start another copy anyway.";
+            return;
+        }
+        warnedXi = false;
         try
         {
             play.Enabled = false; msg.Text = "Starting...";
@@ -376,6 +491,7 @@ class LauncherForm : Form
             string json = Path.Combine(DataDir, "login.json");
             File.WriteAllText(json, "{ \"username\": " + Js(user.Text.Trim()) + ", \"password\": " + Js(pass.Text) + " }");
             WriteBootIni(json);
+            if (enhanced.Checked) FitXiuiLayout();
             var psi = new ProcessStartInfo(Path.Combine(Root, @"Ashita\Ashita-cli.exe"), "windcrest.ini")
             {
                 WorkingDirectory = Path.Combine(Root, "Ashita"),
@@ -416,10 +532,51 @@ class LauncherForm : Form
             EnsureSetup();
             string pol = Path.Combine(polDir, "pol.exe");
             if (!File.Exists(pol)) { msg.Text = "PlayOnline Viewer (pol.exe) not found."; return; }
-            Process.Start(new ProcessStartInfo(pol) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(pol) });
-            msg.Text = "In PlayOnline open the settings (gear) menu, choose Check Files > FINAL FANTASY XI, and let it update. Then close it and press Play.";
+            var pr = Process.Start(new ProcessStartInfo(pol) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(pol) });
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { pr.WaitForExit(); } catch { }
+                Thread.Sleep(2000);
+                int n = ApplyPolPatches();
+                if (n > 0) Ui(() => msg.Text = "Finished PlayOnline's update (" + n + " file(s)). If it showed an error, click Update game again; otherwise press PLAY.");
+            });
+            msg.Text = "If PlayOnline says \"Cannot move version update files\", click OK and close it: the launcher finishes that step for you. In PlayOnline open the settings (gear) menu, choose Check Files > FINAL FANTASY XI, and let it update. Then close it and press Play.";
         }
         catch (Exception ex) { msg.Text = "Couldn't open PlayOnline: " + ex.Message; }
+    }
+
+    // PlayOnline downloads self-updates into <pol>\patchfiles\PlayOnlineViewer\... and then moves them
+    // into place; files it has loaded (polcore.dll) can't be moved, which leaves an old DLL behind and
+    // shows "Cannot move version update files". Copy any pending patch file whose destination differs.
+    int ApplyPolPatches()
+    {
+        int copied = 0;
+        try
+        {
+            if (polDir == null) return 0;
+            string root = Path.Combine(polDir, @"patchfiles\PlayOnlineViewer");
+            if (!Directory.Exists(root)) return 0;
+            foreach (var src in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+            {
+                string rel = src.Substring(root.Length).TrimStart('\\');
+                string dst = Path.Combine(polDir, rel);
+                if (File.Exists(dst) && SameFile(src, dst)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(src, dst, true);
+                copied++;
+            }
+        }
+        catch { }
+        return copied;
+    }
+
+    static bool SameFile(string a, string b)
+    {
+        var fa = new FileInfo(a); var fb = new FileInfo(b);
+        if (fa.Length != fb.Length) return false;
+        using (var h = SHA256.Create())
+        using (var sa = File.OpenRead(a)) using (var sb = File.OpenRead(b))
+            return Convert.ToBase64String(h.ComputeHash(sa)) == Convert.ToBase64String(h.ComputeHash(sb));
     }
 
     // ---------- download + run the official Square Enix installer ----------
@@ -575,8 +732,23 @@ class LauncherForm : Form
     // ---------- saved login (DPAPI, current Windows user only) ----------
     string CredPath { get { return Path.Combine(DataDir, "login.dat"); } }
 
+    string EnhancedPath { get { return Path.Combine(DataDir, "enhanced-ui.txt"); } }
+
+    void SaveEnhanced()
+    {
+        try { Directory.CreateDirectory(DataDir); File.WriteAllText(EnhancedPath, enhanced.Checked ? "1" : "0"); } catch { }
+    }
+
+    // Startup script for Ashita: the plain FFXI interface unless Enhanced UI is ticked.
+    string StartupScript()
+    {
+        if (enhanced.Checked && File.Exists(Path.Combine(Root, @"Ashita\scripts\windcrest-enhanced.txt"))) return "windcrest-enhanced.txt";
+        return "windcrest.txt";
+    }
+
     void LoadSaved()
     {
+        try { enhanced.Checked = File.Exists(EnhancedPath) && File.ReadAllText(EnhancedPath).Trim() == "1"; } catch { }
         try
         {
             if (!File.Exists(CredPath)) return;
